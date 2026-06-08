@@ -1,4 +1,6 @@
 using GLMakie
+using SparseArrays
+using Base.Iterators
 
 GLMakie.activate!()
 
@@ -28,7 +30,7 @@ mutable struct Grid2d
     end
 end
 
-function displaygrid2d(g::Grid2d, f::Figure)
+function displaygrid!(g::Grid2d, f::Figure)
     u_color = vec(g.us)
     v_color = vec(g.vs)
 
@@ -44,11 +46,54 @@ function displaygrid2d(g::Grid2d, f::Figure)
     f
 end
 
-const X_GRID = 20
-const Y_GRID = 20
+function checkcell(x, y, maxx, maxy)::Integer
+    if x < 1 || x > maxx || y < 1 || y > maxy
+        return 0
+    else
+        return -1
+    end
+end
+
+function getgridindex(x, y, maxx)::Integer
+    x + (y - 1) * maxx
+end
+
+function pressureq!(x, y, maxx, maxy, m_cols, m_rows, m_vals)
+    n = 0
+    rows = []; vals = []
+    xa = [x+1, x-1, x, x]
+    xb = [y, y, y+1, y-1]
+
+    for (i, j) ∈ zip(xa, xb)
+        check = checkcell(i, j, maxx, maxy)
+        n -= check
+
+        check == 0 && continue
+        push!(rows, getgridindex(i, j, maxx))
+        push!(vals, check)
+    end
+
+    push!(rows, getgridindex(x, y, maxx)); append!(m_rows, rows)
+    push!(vals, n); append!(m_vals, vals)
+    append!(m_cols, fill(getgridindex(x, y, maxx), n + 1))
+end
+
+# TODO Exploit the fact that this matrix is simetrical
+function pressurematrix(g::Grid2d)
+    m_cols::Array{Integer} = []; m_rows::Array{Integer} = []
+    m_vals::Array{Integer} = []
+    for (i, j) ∈ product(1:g.x, 1:g.y)
+        pressureq!(i, j, g.x, g.y, m_cols, m_rows, m_vals)
+    end
+    sparse(m_rows, m_cols, m_vals)
+end
+
+const X_GRID = 3
+const Y_GRID = 3
 grid = @time Grid2d(X_GRID, Y_GRID)
 
 f = Figure(size = (800, 800))
-Axis(f[1, 1], backgroundcolor = "black")
+Axis(f[1, 1], backgroundcolor = "blue")
 
-displaygrid2d(grid, f)
+pressurematrix(grid)
+displaygrid!(grid, f)
