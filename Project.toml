@@ -1,2 +1,4 @@
 [deps]
 GLMakie = "e9467ef8-e4e7-5192-8a1a-b1aee30e663a"
+IterativeSolvers = "42fd0dbc-a981-5370-80f2-aaf504508153"
+Preconditioners = "af69fa37-3177-5a40-98ee-561f696e4fcd"
