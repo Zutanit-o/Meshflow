@@ -4,6 +4,7 @@ using Base.Iterators
 using IterativeSolvers
 using Preconditioners
 using LinearAlgebra
+using Interpolations
 
 GLMakie.activate!()
 
@@ -16,6 +17,22 @@ function divergence(u, v, maxx, maxy)
     Δu .+ Δv
 end
 
+function interpolatev(g::Grid2d, i, j)
+    u′ = [zeros(Float64, 1, g.x+1); g.us; zeros(Float64, 1, g.x+1)]
+    v′ = [zeros(Float64, g.y+1, 1) g.vs zeros(Float64, g.y+1)]
+
+    x = interpolate(u′, BSpline(Cubic()))
+    y = interpolate(v′, BSpline(Cubic()))
+
+    (x(j+0.5, i), y(j, i+0.5))
+end
+
+function interpolategrid(g::Grid2d, res)
+    xrange = LinRange(1, g.x+1, g.x*res + 1)
+    yrange = LinRange(1, g.y+1, g.y*res + 1)
+    [interpolatev(g, x, y) for x ∈ xrange, y ∈ yrange]
+end
+
 mutable struct Grid2d
     const x::Integer            # Horizontal grid size
     const y::Integer            # Vertical grid size
@@ -26,7 +43,7 @@ mutable struct Grid2d
     vs::Array{Float64}          # Vertical velocity components
     p::Array{Float64}           # Pressure per cell
     d::Array{Float64}           # Velocity divergence per cell
-    Δt::Float64
+    Δt::Float64                 # Simulation time step
 
     function Grid2d(x, y)
         uv = (1:x+1) .- 0.5
@@ -55,20 +72,40 @@ function displaytest!(g::Grid2d, f::Figure)
     f
 end
 
+# For any grid, pressure values are at integer coordinates
+# Velocity values, and by extension the start of the grid are placed
+# at multiples of 1/2
+
 function displaygrid!(g::Grid2d, f::Figure)
     u_color = vec(transpose(g.us))
     v_color = vec(transpose(g.vs))
 
     hm = heatmap!(1:g.x, 1:g.y, transpose(g.p), colormap = :grayC)
     Colorbar(f[:, end+1], hm)
-    arrows2d!(g.uv, 1:g.x, transpose(g.us), zeros(Float64, g.y, g.x+1), 
-                lengthscale = 0.4,
+    arrows2d!(g.uv, 1:g.y, transpose(g.us), zeros(Float64, g.y, g.x+1), 
+                lengthscale = 0.5,
                 color = u_color, 
                 colormap = :vik)
-    arrows2d!(1:g.y, g.vv, zeros(Float64, g.y+1, g.x), transpose(g.vs),
-                lengthscale = 0.4,
+    arrows2d!(1:g.x, g.vv, zeros(Float64, g.y+1, g.x), transpose(g.vs),
+                lengthscale = 0.5,
                 color = v_color, 
                 colormap = :vik)
+    f
+end
+
+function displayvel!(g::Grid2d, f::Figure)
+    res = 10
+    xrange = range(1, g.x+1, g.x*res + 1)
+    yrange = range(1, g.y+1, g.y*res + 1)
+    vals = [interpolatev(g, x, y) for x ∈ xrange, y ∈ yrange]
+    coords = [(x-0.5, y-0.5) for x ∈ xrange, y ∈ yrange]
+
+    color = [sqrt(x^2 + y^2) for (x, y) ∈ vals]
+    # Subtracting 0.5 to align with grid
+    arrows2d!(coords, vals,
+                lengthscale = 0.5,
+                color = vec(color),
+                colormap = :viridis)
     f
 end
 
@@ -106,16 +143,21 @@ function pressureq!(x, y, maxx, maxy, m_cols, m_rows, m_vals)
     append!(m_cols, fill(getgridindex(x, y, maxy), n + 1))
 end
 
-function velocityeq!(u, p, maxx, maxy, isv, Δt, ρ)
+function velocityeq!(g::Grid2d, isv)
+    u = (isv) ? g.vs : g.us
     for (index, _) ∈ pairs(u)
         # i = rows, j = columns
         i, j = Tuple(index)
-        check = (isv) ?  checkcell(j, i-1, maxx, maxy-1) : checkcell(j-1, i, maxx-1, maxy)
+        check = (isv) ?  checkcell(j, i-1, g.x, g.y-1) : checkcell(j-1, i, g.x-1, g.y)
         check == 0 && continue
 
-        p′ = (isv) ? p[i-1, j] : p[i, j-1]
-        Δp = p[i, j] - p′
-        u[i, j] -= Δp * Δt / ρ
+        p′ = (isv) ? g.p[i-1, j] : g.p[i, j-1]
+        Δp = g.p[i, j] - p′
+        if isv
+            g.vs[i, j] -= Δp * g.Δt / g.ρ
+        else
+            g.us[i, j] -= Δp * g.Δt / g.ρ
+        end
     end
 end
 
@@ -135,18 +177,19 @@ function project!(g::Grid2d)
     p = CholeskyPreconditioner(A, 0)
     x = cg(A, vec(g.d).*(-g.ρ/g.Δt), Pl = p)
     g.p = reshape(x, g.y, g.x)
-    velocityeq!(g.us, g.p, g.x, g.y, false, g.Δt, g.ρ)
-    velocityeq!(g.vs, g.p, g.x, g.y, true, g.Δt, g.ρ)
+    velocityeq!(g, false)
+    velocityeq!(g, true)
     g.d = divergence(g.us, g.vs, g.x, g.y)
+    
 end
 
-const X_GRID = 10
-const Y_GRID = 10
+const X_GRID = 5
+const Y_GRID = 5
 grid = Grid2d(X_GRID, Y_GRID)
 
 f = Figure(size = (800, 800))
 Axis(f[1, 1], backgroundcolor = "black")
 
 project!(grid)
-displaygrid!(grid, f)
+displayvel!(grid, f)
 
