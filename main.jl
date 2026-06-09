@@ -11,7 +11,7 @@ const ρ = 1
 const Δt = 1
 
 function divergence(u, v, maxx, maxy)
-    Δu = view(u, :, 1:maxx) .- view(u, :, 2:maxx+1)
+    Δu = view(u, :, 2:maxx+1) .- view(u, :, 1:maxx)
     Δv = view(v, 2:maxy+1, :) .- view(v, 1:maxy, :)
     Δu .+ Δv
 end
@@ -62,11 +62,11 @@ function displaygrid!(g::Grid2d, f::Figure)
     hm = heatmap!(1:g.x, 1:g.y, transpose(g.p), colormap = :grayC)
     Colorbar(f[:, end+1], hm)
     arrows2d!(g.uv, 1:g.x, transpose(g.us), zeros(Float64, g.y, g.x+1), 
-                lengthscale = 0.3,
+                lengthscale = 0.4,
                 color = u_color, 
                 colormap = :vik)
     arrows2d!(1:g.y, g.vv, zeros(Float64, g.y+1, g.x), transpose(g.vs),
-                lengthscale = 0.3,
+                lengthscale = 0.4,
                 color = v_color, 
                 colormap = :vik)
     f
@@ -129,7 +129,7 @@ function pressurematrix(g::Grid2d)
     sparse(m_rows, m_cols, m_vals)
 end
 
-# ! Determinant should not be zero!
+# ? Determinant should be zero!
 function project!(g::Grid2d)
     A = pressurematrix(g)
     p = CholeskyPreconditioner(A, 0)
@@ -138,7 +138,6 @@ function project!(g::Grid2d)
     velocityeq!(g.us, g.p, g.x, g.y, false, g.Δt, g.ρ)
     velocityeq!(g.vs, g.p, g.x, g.y, true, g.Δt, g.ρ)
     g.d = divergence(g.us, g.vs, g.x, g.y)
-    A
 end
 
 const X_GRID = 10
@@ -149,4 +148,5 @@ f = Figure(size = (800, 800))
 Axis(f[1, 1], backgroundcolor = "black")
 
 project!(grid)
+displaygrid!(grid, f)
 
