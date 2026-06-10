@@ -9,7 +9,8 @@ using Interpolations
 GLMakie.activate!()
 
 const ρ = 1
-const Δt = 1
+const Δt = 0.04
+const resolution = 6
 
 function divergence(u, v, maxx, maxy)
     Δu = view(u, :, 2:maxx+1) .- view(u, :, 1:maxx)
@@ -45,18 +46,19 @@ mutable struct Grid2d
 end
 
 function interpolatev(g::Grid2d, i, j)
+    # i is columns and j is rows
     u′ = [zeros(Float64, 1, g.x+1); g.us; zeros(Float64, 1, g.x+1)]
     v′ = [zeros(Float64, g.y+1, 1) g.vs zeros(Float64, g.y+1)]
 
-    x = interpolate(u′, BSpline(Cubic()))
-    y = interpolate(v′, BSpline(Cubic()))
+    x = extrapolate(interpolate(u′, BSpline(Linear())), 0)
+    y = extrapolate(interpolate(v′, BSpline(Linear())), 0)
 
     (x(j+0.5, i), y(j, i+0.5))
 end
 
-function interpolategrid(g::Grid2d, res)
-    xrange = LinRange(1, g.x+1, g.x*res + 1)
-    yrange = LinRange(1, g.y+1, g.y*res + 1)
+function interpolategrid(g::Grid2d)
+    xrange = LinRange(1, g.x+1, g.x*resolution + 1)
+    yrange = LinRange(1, g.y+1, g.y*resolution + 1)
     [interpolatev(g, x, y) for x ∈ xrange, y ∈ yrange]
 end
 
@@ -80,23 +82,22 @@ function displaygrid!(g::Grid2d, f::Figure)
     u_color = vec(transpose(g.us))
     v_color = vec(transpose(g.vs))
 
-    hm = heatmap!(1:g.x, 1:g.y, transpose(g.p), colormap = :grayC)
-    Colorbar(f[:, end+1], hm)
+    # hm = heatmap!(1:g.x, 1:g.y, transpose(g.p), colormap = :grayC)
+    # Colorbar(f[:, end+1], hm)
     arrows2d!(g.uv, 1:g.y, transpose(g.us), zeros(Float64, g.y, g.x+1), 
-                lengthscale = 0.5,
+                lengthscale = 0.9,
                 color = u_color, 
-                colormap = :vik)
+                colormap = :magma)
     arrows2d!(1:g.x, g.vv, zeros(Float64, g.y+1, g.x), transpose(g.vs),
-                lengthscale = 0.5,
+                lengthscale = 0.9,
                 color = v_color, 
-                colormap = :vik)
+                colormap = :magma)
     f
 end
 
 function displayvel!(g::Grid2d, f::Figure)
-    res = 6
-    xrange = range(1, g.x+1, g.x*res + 1)
-    yrange = range(1, g.y+1, g.y*res + 1)
+    xrange = LinRange(1, g.x+1, g.x*resolution + 1)
+    yrange = LinRange(1, g.y+1, g.y*resolution + 1)
     vals = [interpolatev(g, x, y) for x ∈ xrange, y ∈ yrange]
     coords = [(x-0.5, y-0.5) for x ∈ xrange, y ∈ yrange]
 
@@ -173,14 +174,39 @@ end
 
 # ? Determinant should be zero!
 function project!(g::Grid2d)
+    g.d = divergence(g.us, g.vs, g.x, g.y)
     A = pressurematrix(g)
     p = CholeskyPreconditioner(A, 0)
     x = cg(A, vec(g.d).*(-g.ρ/g.Δt), Pl = p)
     g.p = reshape(x, g.y, g.x)
     velocityeq!(g, false)
     velocityeq!(g, true)
-    g.d = divergence(g.us, g.vs, g.x, g.y)
-    
+end
+
+function advect!(g::Grid2d)
+    uv = g.us
+    vv = g.vs
+    for (index, _) ∈ pairs(uv)
+        i, j = Tuple(index)
+        newindex = (j, i + 0.5) .- interpolatev(g, j, i + 0.5) .* g.Δt
+        x, y = newindex
+        u, _ = interpolatev(g, x, y)
+        uv[i, j] = u
+    end
+    for (index, _) ∈ pairs(vv)
+        i, j = Tuple(index)
+        newindex = (j + 0.5, i) .- interpolatev(g, j + 0.5, i) .* g.Δt
+        x, y = newindex
+        _, v = interpolatev(g, x, y)
+        vv[i, j] = v
+    end
+    g.us = uv
+    g.vs = vv
+end
+
+function step!(g::Grid2d)
+    project!(g)
+    advect!(g)
 end
 
 const X_GRID = 10
@@ -188,8 +214,18 @@ const Y_GRID = 10
 grid = Grid2d(X_GRID, Y_GRID)
 
 f = Figure(size = (800, 800))
-Axis(f[1, 1], backgroundcolor = "black")
+ax = Axis(f[1, 1], backgroundcolor = "black")
 
-project!(grid)
-displayvel!(grid, f)
+framerate = 24
+seconds = 5
+iterator = 1:(seconds * framerate)
+
+# The animation runs backwards???
+step!(grid)
+record(f, "animation.mp4", iterator; framerate = framerate) do frame
+    empty!(ax)
+    displaygrid!(grid, f)
+    displayvel!(grid, f)
+    step!(grid)
+end
 
