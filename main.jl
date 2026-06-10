@@ -17,22 +17,6 @@ function divergence(u, v, maxx, maxy)
     Δu .+ Δv
 end
 
-function interpolatev(g::Grid2d, i, j)
-    u′ = [zeros(Float64, 1, g.x+1); g.us; zeros(Float64, 1, g.x+1)]
-    v′ = [zeros(Float64, g.y+1, 1) g.vs zeros(Float64, g.y+1)]
-
-    x = interpolate(u′, BSpline(Cubic()))
-    y = interpolate(v′, BSpline(Cubic()))
-
-    (x(j+0.5, i), y(j, i+0.5))
-end
-
-function interpolategrid(g::Grid2d, res)
-    xrange = LinRange(1, g.x+1, g.x*res + 1)
-    yrange = LinRange(1, g.y+1, g.y*res + 1)
-    [interpolatev(g, x, y) for x ∈ xrange, y ∈ yrange]
-end
-
 mutable struct Grid2d
     const x::Integer            # Horizontal grid size
     const y::Integer            # Vertical grid size
@@ -58,6 +42,22 @@ mutable struct Grid2d
         d = divergence(us, vs, x, y)
         new(x, y, ρ, uv, vv, us, vs, p, d, Δt)
     end
+end
+
+function interpolatev(g::Grid2d, i, j)
+    u′ = [zeros(Float64, 1, g.x+1); g.us; zeros(Float64, 1, g.x+1)]
+    v′ = [zeros(Float64, g.y+1, 1) g.vs zeros(Float64, g.y+1)]
+
+    x = interpolate(u′, BSpline(Cubic()))
+    y = interpolate(v′, BSpline(Cubic()))
+
+    (x(j+0.5, i), y(j, i+0.5))
+end
+
+function interpolategrid(g::Grid2d, res)
+    xrange = LinRange(1, g.x+1, g.x*res + 1)
+    yrange = LinRange(1, g.y+1, g.y*res + 1)
+    [interpolatev(g, x, y) for x ∈ xrange, y ∈ yrange]
 end
 
 function displaytest!(g::Grid2d, f::Figure)
@@ -94,7 +94,7 @@ function displaygrid!(g::Grid2d, f::Figure)
 end
 
 function displayvel!(g::Grid2d, f::Figure)
-    res = 10
+    res = 6
     xrange = range(1, g.x+1, g.x*res + 1)
     yrange = range(1, g.y+1, g.y*res + 1)
     vals = [interpolatev(g, x, y) for x ∈ xrange, y ∈ yrange]
@@ -183,8 +183,8 @@ function project!(g::Grid2d)
     
 end
 
-const X_GRID = 5
-const Y_GRID = 5
+const X_GRID = 10
+const Y_GRID = 10
 grid = Grid2d(X_GRID, Y_GRID)
 
 f = Figure(size = (800, 800))
